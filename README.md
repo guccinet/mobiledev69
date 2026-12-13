@@ -13,12 +13,21 @@ Move Daily เป็นแอป Flutter สำหรับผู้ที่ต
 - เข้าสู่ระบบและออกจากระบบด้วย OIDC Authorization Code Flow + PKCE
 - สมัครบัญชีใหม่ด้วยอีเมลและรหัสผ่านที่ตรวจสอบความปลอดภัยฝั่ง Django
 - ป้องกันหน้าข้อมูลด้วยสถานะการเข้าสู่ระบบ และกู้คืนเซสชันเมื่อเปิดแอปอีกครั้ง
-- เลือกพื้นที่ฝึก: หน้าท้อง หน้าอก แขน ขา หรือไหล่และหลัง
+- หน้าแรกเลือกกลุ่มฝึก 5 หมวด: ส่วนบน (แขน/หน้าอก/ไหล่), หน้าท้อง, ขา, หลัง และ Full Body
+- Full Body จัดท่าฝึกแบบผสมจากส่วนบน หน้าท้อง ขา และหลัง
 - เลือกระดับเริ่มฝึก ปานกลาง หรือขั้นสูง พร้อมดูแผนฝึก 28 วัน
 - ดูท่าฝึกทีละท่า พร้อมภาพสาธิต คำแนะนำ และตัวนับเวลาสำหรับท่าค้าง
-- บันทึกประวัติ ดูรายละเอียด แก้ไขเวลา และลบรายการฝึกของบัญชีตนเอง
+- ทำวอร์มอัพเบา ๆ ประมาณ 3 นาทีก่อนฝึกหลัก และเลือกข้ามได้
+- เตรียมตัวก่อนเริ่ม 10 วินาที พักระหว่างเซ็ต 30 วินาที และเปลี่ยนท่าฝึกหลัก 30 วินาที; ช่วงเปลี่ยนท่าวอร์มอัพ/คูลดาวน์ 10 วินาที
+- ปรับจำนวนเซ็ตตามระดับ: เริ่มฝึก 1 เซ็ต, ปานกลาง 2 เซ็ต และขั้นสูง 3 เซ็ต
+- หลังฝึกหลัก มีท่าผ่อนคลายกล้ามเนื้อพร้อมภาพและตัวนับเวลา โดยเลือกข้ามได้ แล้วแสดงสรุปการฝึก
+- หน้าสรุปแสดงภาพ ชื่อ และเวลาออกแรงจริงของแต่ละท่า พร้อมเวลาและแคลอรีรวมโดยประมาณของการฝึก
+- ปฏิทินรวมการฝึกทุกหมวดตามวันที่ แตะวันที่เพื่อดูหมวดและระดับที่ฝึก และแตะหมวดเพื่อดูสรุปรายท่า
+- หน้าสรุปแสดงวันและเวลาเริ่มวอร์มอัพตามเขตเวลาของอุปกรณ์
+- บันทึกประวัติ แก้ไขเวลา และลบรายการฝึกของบัญชีตนเอง
+- เปิดการฝึกล่าสุดเพื่อดูประวัติและปฏิทิน พร้อมเลือกฝึกต่อในวันที่พร้อม
 - จัดการข้อมูลโปรไฟล์ ได้แก่ เพศ อายุ น้ำหนัก และส่วนสูง
-- Dashboard แสดงจำนวนท่าที่ฝึก แคลอรีรวมโดยประมาณ และนาทีฝึกสะสม
+- Dashboard แสดงแคลอรีรวมโดยประมาณและนาทีฝึกสะสม
 - บันทึกประวัติน้ำหนัก แสดงกราฟแนวโน้ม และเตือนในแอปเมื่อครบกำหนดอัปเดตรายสัปดาห์
 - แสดงข้อผิดพลาดจาก API เมื่อเชื่อมต่อไม่ได้หรือคำขอไม่สำเร็จ
 
@@ -27,9 +36,12 @@ Move Daily เป็นแอป Flutter สำหรับผู้ที่ต
 - กราฟความก้าวหน้ารายสัปดาห์ 8 สัปดาห์
 - คำแนะนำระดับเริ่มต้นจากอายุและประวัติการฝึก
 - วันพักฟื้นหลังฝึกสำเร็จติดต่อกัน 3 วัน และวันพักตามแผน
-- ภาพเงารูปร่างโดยประมาณจากส่วนสูงและน้ำหนักในโปรไฟล์
 
 คำแนะนำระดับเป็นข้อมูลประกอบ ไม่ใช่การประเมินทางการแพทย์ แคลอรีคำนวณโดยประมาณด้วยสูตร MET × 3.5 × น้ำหนัก (กก.) ÷ 200 × เวลา (นาที) โดยใช้ค่า MET ประมาณการตามระดับฝึก: เริ่มฝึก 3.5, ปานกลาง 5.0 และขั้นสูง 7.0; หากยังไม่มีน้ำหนักในโปรไฟล์ ระบบจะไม่คำนวณรายการนั้น ยอดรวมจึงรวมเฉพาะรายการที่มีค่าคำนวณได้ รายการที่บันทึกก่อนเปลี่ยนสูตรยังคงค่าเดิมไว้ แคลอรีไม่ใช่การวัดพลังงานที่เผาผลาญจริง
+
+เวลาประมาณบนหน้าแผนและหน้าฝึกคำนวณจากจำนวนครั้ง/เวลาค้าง จำนวนเซ็ต เวลาพัก 30 วินาที และช่วงเปลี่ยนท่า (30 วินาทีในการฝึกหลัก, 10 วินาทีในการเปลี่ยนท่าวอร์มอัพ); รวมเวลาวอร์มอัพในค่าประมาณ แต่เวลาฝึกและแคลอรีที่บันทึกไม่รวมวอร์มอัพหรือคูลดาวน์ รายท่าเก็บเฉพาะเวลาออกแรง ไม่รวมช่วงพักหรือเปลี่ยนท่า และไม่มีการคำนวณแคลอรีแยกรายท่า ประวัติที่บันทึกก่อนเพิ่มรายละเอียดรายท่าจะแสดงยอดรวมเดิม แต่ไม่มีรายการท่าของครั้งนั้น
+
+เวลาเริ่มที่แสดงในสรุปคือเวลาที่เริ่มวอร์มอัพ ข้อมูลประวัติเก่าก่อนเพิ่มการบันทึกเวลาเริ่มจะแสดงว่าไม่ระบุเวลาเริ่ม
 
 การเตือนน้ำหนักเป็นการเตือนภายในแอปเมื่อเปิด Dashboard หรือหน้าความก้าวหน้า ไม่ใช่ push notification; การบันทึกน้ำหนักจากกราฟหรือแก้ไขน้ำหนักในโปรไฟล์จะเก็บเป็นประวัติพร้อมวันที่และอัปเดตค่าน้ำหนักปัจจุบัน
 
@@ -98,7 +110,7 @@ uv sync --project backend --locked
 $env:DJANGO_SECRET_KEY = "local-development-only-change-this"
 $env:OIDC_ISSUER_URL = "http://localhost:3000"
 $env:OIDC_REDIRECT_URI = "http://localhost:50000/redirect.html"
-$env:DEMO_USER_PASSWORD = "MoveDailyDemo!2026"
+$env:DEMO_USER_PASSWORD = Read-Host "ตั้งรหัสผ่านบัญชีสาธิตสำหรับเครื่องนี้"
 uv run --project backend python backend\manage.py migrate
 uv run --project backend python backend\manage.py setup_demo
 uv run --project backend python backend\manage.py runserver 0.0.0.0:3000
@@ -123,7 +135,7 @@ flutter run -d chrome --web-port 50000 --dart-define=OIDC_ISSUER_URL=http://loca
 
 1. ที่หน้า Move Daily กด **เข้าสู่ระบบผ่าน OIDC**
 2. สำหรับบัญชีใหม่ ให้กด **สร้างบัญชีใหม่** ที่หน้า Sign in ของ Move Daily กรอกอีเมล รหัสผ่าน และยืนยันรหัสผ่าน พร้อมกรอกข้อมูลส่วนตัว (เพศ อายุ น้ำหนัก ส่วนสูง) หากต้องการ แล้วกดสร้างบัญชี ระบบจะกลับไปทำขั้นตอน OIDC ต่อ
-3. หากใช้บัญชีสาธิต ให้กรอก `demo@example.com` และ `MoveDailyDemo!2026`
+3. หากใช้บัญชีสาธิต ให้กรอก `demo@example.com` และรหัสผ่านที่ตั้งไว้ในตัวแปร `$env:DEMO_USER_PASSWORD`
 4. หากปรากฏหน้า **Request for Permission** ให้กด **Authorize** เพื่ออนุญาตการเข้าถึงข้อมูลโปรไฟล์และอีเมล
 5. เมื่อกลับมาที่ `http://localhost:50000` สำเร็จ หน้าแอปจะแสดง Dashboard
 
@@ -151,16 +163,16 @@ Get-NetTCPConnection -LocalPort 50000 -State Listen |
 
 ### Android Emulator
 
-ค่า API เริ่มต้นของ Android Emulator คือ `http://10.0.2.2:3000/api` ส่วนค่า OIDC issuer/discovery ต้องเข้าถึง backend ได้จาก emulator ด้วย หากใช้ IP อื่น ให้กำหนด `OIDC_ISSUER_URL`, `OIDC_DISCOVERY_URL` และ `OIDC_REDIRECT_URI` ให้สอดคล้องกันทั้ง Flutter และ Django OIDC client ก่อนรัน
+สำหรับการพัฒนา Android Emulator ใช้ API `http://10.0.2.2:3000/api` และ OIDC server `http://10.0.2.2:3000/oidc` ได้ โดย redirect URI ของแอปคือ `com.movedaily.homeworkout:/oauth2redirect` ซึ่งต้องตรงกับ URI ที่ลงทะเบียนใน OIDC client ฝั่ง Django คำสั่ง `setup_demo` ตั้งค่า redirect สำหรับเว็บในเครื่องเป็นค่าเริ่มต้น; หากทดสอบ OIDC บน Android ให้ตั้ง `OIDC_REDIRECT_URI` เป็น custom scheme ข้างต้นก่อนรัน `setup_demo`
 
 ## 6. Demo Account
 
 บัญชีสำหรับสาธิตที่สร้างด้วยคำสั่งในหัวข้อ How to Run:
 
 - **Username:** `demo@example.com`
-- **Password:** `MoveDailyDemo!2026`
+- **Password:** ใช้ค่าที่ตั้งไว้ในตัวแปร `$env:DEMO_USER_PASSWORD` ของเครื่องที่รัน Backend
 
-รหัสผ่านนี้ใช้เฉพาะฐานข้อมูลในเครื่องสำหรับการสาธิต คำสั่ง `setup_demo` รับรหัสผ่านจากตัวแปร `DEMO_USER_PASSWORD` หรือถามแบบ interactive และไม่ฝังรหัสผ่านไว้ในแอป
+อย่าใช้รหัสผ่านนี้ซ้ำกับบริการอื่น และอย่าบันทึกรหัสผ่านจริงลงใน repository คำสั่ง `setup_demo` รับรหัสผ่านจากตัวแปร `DEMO_USER_PASSWORD` หรือถามแบบ interactive และไม่ฝังรหัสผ่านไว้ในแอป
 
 ## 7. Screenshots
 
@@ -190,6 +202,38 @@ Get-NetTCPConnection -LocalPort 50000 -State Listen |
 
 ยังไม่ได้สร้างบริการหรือ deploy จริงในบัญชี Render; Blueprint จะเริ่มสร้างทรัพยากรและฐานข้อมูลเมื่อคุณเชื่อม repository และยืนยันใน Render เท่านั้น
 
+### สร้าง Android APK สำหรับสาธิตบน Backend ที่ Deploy แล้ว
+
+Render จะลงทะเบียน redirect URI สำหรับ Flutter Web และ Android ให้กับ OIDC client เดียวกัน โดยค่า Android เริ่มต้นคือ `com.movedaily.homeworkout:/oauth2redirect` หากเปลี่ยน `applicationId` ใน `android/app/build.gradle.kts` ให้ตั้ง `OIDC_NATIVE_REDIRECT_URI` ใน Render ให้ตรงกัน แล้วรัน `setup_oidc_client` อีกครั้ง
+
+สร้าง keystore ไว้นอก repository และเก็บรหัสผ่านไว้อย่างปลอดภัย:
+
+```powershell
+keytool -genkeypair -v -keystore "$env:USERPROFILE\movedaily-upload.jks" -keyalg RSA -keysize 2048 -validity 10000 -alias movedaily
+```
+
+สร้าง `android/key.properties` ในเครื่อง (ไฟล์นี้ถูก ignore โดย Git) โดยใส่ข้อมูล keystore:
+
+```properties
+storePassword=รหัสผ่าน-keystore
+keyPassword=รหัสผ่าน-key
+keyAlias=movedaily
+storeFile=C:\\Users\\ชื่อผู้ใช้\\movedaily-upload.jks
+```
+
+จากนั้นสร้าง APK โดยแทน `<render-host>` ด้วย hostname จริงของ Web Service:
+
+```powershell
+flutter build apk --release `
+  --dart-define=API_BASE_URL=https://<render-host>/api `
+  --dart-define=OIDC_ISSUER_URL=https://<render-host>/oidc `
+  --dart-define=OIDC_DISCOVERY_URL=https://<render-host>/oidc/.well-known/openid-configuration `
+  --dart-define=OIDC_REDIRECT_URI=com.movedaily.homeworkout:/oauth2redirect `
+  --dart-define=OIDC_CLIENT_ID=movedaily-flutter
+```
+
+APK อยู่ที่ `build/app/outputs/flutter-apk/app-release.apk` และลงชื่อด้วย keystore ที่กำหนด ห้าม commit `key.properties` หรือ keystore และควรสำรอง keystore ไว้ในที่ปลอดภัย หากเปลี่ยน application ID หรือ redirect scheme ต้องเปลี่ยนให้ตรงกันทั้ง Android, Flutter และ OIDC client บน Render ก่อน build
+
 ## การทดสอบ
 
 รันจากโฟลเดอร์รากของ repository:
@@ -201,6 +245,8 @@ uv run --project backend python backend\manage.py makemigrations --check --dry-r
 flutter test
 flutter analyze
 ```
+
+เมื่อแก้ dependency ของ Backend ให้ส่งออก `backend/requirements.txt` จาก lock file ด้วย `uv export --project backend --locked --no-dev --format requirements-txt --no-hashes --output-file backend\requirements.txt` เพราะ Docker ใช้ไฟล์นี้ตอน build
 
 ## หมายเหตุความปลอดภัย
 

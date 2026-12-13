@@ -13,18 +13,14 @@ class WorkoutViewModel {
   Future<T> _unwrap<T>(Future<DataResult<T>> result) async =>
       (await result).fold(
         onSuccess: (value) => value,
-        onFailure: (error, stackTrace) => Error.throwWithStackTrace(
-          error,
-          stackTrace ?? StackTrace.current,
-        ),
+        onFailure: (error, stackTrace) =>
+            Error.throwWithStackTrace(error, stackTrace ?? StackTrace.current),
       );
 
   Future<WorkoutPlan> fetchPlan({
     required String focus,
     required String difficulty,
-  }) => _unwrap(
-    _repository.fetchPlan(focus: focus, difficulty: difficulty),
-  );
+  }) => _unwrap(_repository.fetchPlan(focus: focus, difficulty: difficulty));
 
   Future<List<WorkoutRecord>> fetchWorkouts() =>
       _unwrap(_repository.fetchWorkouts());
@@ -58,12 +54,16 @@ class WorkoutViewModel {
     required String difficulty,
     required int dayNumber,
     required int durationMinutes,
+    required List<WorkoutExerciseResult> exerciseResults,
+    required DateTime startedAt,
   }) => _unwrap(
     _repository.createWorkout(
       focus: focus,
       difficulty: difficulty,
       dayNumber: dayNumber,
       durationMinutes: durationMinutes,
+      exerciseResults: exerciseResults,
+      startedAt: startedAt,
     ),
   );
 

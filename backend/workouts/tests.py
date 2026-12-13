@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from base64 import urlsafe_b64encode
 from unittest.mock import patch
@@ -310,6 +310,10 @@ class WorkoutApiTests(APITestCase):
     @override_settings(
         OIDC_FLUTTER_CLIENT_ID="movedaily-render-test",
         OIDC_REDIRECT_URI="https://movedaily.example/static/app/redirect.html",
+        OIDC_REDIRECT_URIS=[
+            "https://movedaily.example/static/app/redirect.html",
+            "com.movedaily.homeworkout:/oauth2redirect",
+        ],
     )
     def test_setup_oidc_client_creates_public_client_without_demo_user(self):
         call_command("setup_oidc_client", verbosity=0)
@@ -320,8 +324,12 @@ class WorkoutApiTests(APITestCase):
         self.assertEqual(list(client.response_type_values()), ["code"])
         self.assertEqual(
             client.redirect_uris,
-            ["https://movedaily.example/static/app/redirect.html"],
+            [
+                "https://movedaily.example/static/app/redirect.html",
+                "com.movedaily.homeworkout:/oauth2redirect",
+            ],
         )
+        self.assertEqual(client.post_logout_redirect_uris, client.redirect_uris)
         self.assertEqual(RSAKey.objects.count(), 1)
 
     def test_provider_token_endpoint_uses_code_verifier_for_pkce(self):
@@ -400,6 +408,15 @@ class WorkoutApiTests(APITestCase):
         challenge = Challenge.objects.get(user=self.user, focus="legs")
         challenge.start_date = timezone.localdate() - timedelta(days=1)
         challenge.save(update_fields=["start_date"])
+        exercise_results = [
+            {
+                "id": exercise["id"],
+                "name": exercise["name"],
+                "activeSeconds": 45 + index,
+            }
+            for index, exercise in enumerate(response.data["days"][0]["exercises"])
+        ]
+        started_at = timezone.now() - timedelta(minutes=14)
         finish = self.client.post(
             "/api/workouts",
             {
@@ -407,6 +424,8 @@ class WorkoutApiTests(APITestCase):
                 "difficulty": "beginner",
                 "dayNumber": 1,
                 "durationMinutes": 14,
+                "exerciseResults": exercise_results,
+                "startedAt": started_at.isoformat(),
             },
             format="json",
         )
@@ -414,6 +433,11 @@ class WorkoutApiTests(APITestCase):
         expected_calories = round(3.5 * 3.5 * 70 / 200 * 14)
         self.assertEqual(finish.data["caloriesBurned"], expected_calories)
         self.assertEqual(finish.data["exerciseCount"], 4)
+        self.assertEqual(finish.data["exerciseResults"], exercise_results)
+        self.assertEqual(
+            datetime.fromisoformat(finish.data["startedAt"]),
+            started_at,
+        )
 
         repeated = self.client.post(
             "/api/workouts",
@@ -434,6 +458,100 @@ class WorkoutApiTests(APITestCase):
                 "totalCalories": expected_calories,
                 "totalMinutes": 14,
             },
+        )
+
+    def test_plan_sets_scale_with_selected_difficulty(self):
+        expected_sets = {
+            "beginner": 1,
+            "intermediate": 2,
+            "advanced": 3,
+        }
+        for difficulty, sets in expected_sets.items():
+            for focus in ("abs", "full_body"):
+                with self.subTest(difficulty=difficulty, focus=focus):
+                    response = self.client.get(
+                        f"/api/plan?focus={focus}&difficulty={difficulty}"
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    exercises = response.data["days"][0]["exercises"]
+                    self.assertTrue(exercises)
+                    self.assertTrue(
+                        all(exercise["sets"] == sets for exercise in exercises)
+                    )
+
+    def test_new_workout_plans_cover_selected_categories(self):
+        response = self.client.get(
+            "/api/plan?focus=upper_body&difficulty=beginner"
+        )
+        self.assertEqual(response.status_code, 200)
+        upper_body_ids = {
+            exercise["id"]
+            for day in response.data["days"]
+            for exercise in day["exercises"]
+        }
+        self.assertTrue(
+            {
+                "triceps-dips",
+                "push-ups",
+                "reverse-snow-angels",
+                "pike-hold",
+            }.issubset(upper_body_ids)
+        )
+
+        back = self.client.get("/api/plan?focus=back&difficulty=beginner")
+        self.assertEqual(back.status_code, 200)
+        back_ids = {
+            exercise["id"]
+            for day in back.data["days"]
+            for exercise in day["exercises"]
+        }
+        self.assertTrue(
+            {
+                "superman",
+                "reverse-snow-angels",
+                "bird-dog",
+                "cobra-stretch",
+                "swimmers",
+                "pike-hold",
+            }.issubset(back_ids)
+        )
+
+        full_body = self.client.get(
+            "/api/plan?focus=full_body&difficulty=beginner"
+        )
+        self.assertEqual(full_body.status_code, 200)
+        for day in full_body.data["days"]:
+            if day["isRestDay"]:
+                continue
+            with self.subTest(day=day["dayNumber"]):
+                exercises = day["exercises"]
+                self.assertEqual(len(exercises), 4)
+                self.assertEqual(
+                    len({exercise["id"] for exercise in exercises}),
+                    4,
+                )
+                self.assertTrue(
+                    {"หน้าท้อง", "ขา", "หลัง"}.issubset(
+                        {exercise["focus"] for exercise in exercises}
+                    )
+                )
+
+    def test_full_body_workout_can_be_recorded(self):
+        response = self.client.post(
+            "/api/workouts",
+            {
+                "focus": "full_body",
+                "difficulty": "beginner",
+                "dayNumber": 1,
+                "durationMinutes": 20,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.data["startedAt"])
+        self.assertEqual(
+            Challenge.objects.get(user=self.user, focus="full_body").focus,
+            "full_body",
         )
 
     def test_workout_detail_supports_owner_scoped_crud(self):

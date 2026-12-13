@@ -1,16 +1,24 @@
 from rest_framework import serializers
 
 from .calorie_estimation import estimate_calories_burned
-from .models import UserProfile, WeightEntry
+from .models import Challenge, UserProfile, WeightEntry
+
+
+class ExerciseResultSerializer(serializers.Serializer):
+    id = serializers.CharField(max_length=100)
+    name = serializers.CharField(max_length=100)
+    activeSeconds = serializers.IntegerField(min_value=0, max_value=21600)
 
 
 class CompleteWorkoutSerializer(serializers.Serializer):
-    focus = serializers.ChoiceField(choices=["abs", "chest", "arms", "legs", "shoulder_back"])
+    focus = serializers.ChoiceField(choices=Challenge.FOCUS_CHOICES)
     difficulty = serializers.ChoiceField(
         choices=["beginner", "intermediate", "advanced"]
     )
     dayNumber = serializers.IntegerField(min_value=1, max_value=28)
     durationMinutes = serializers.IntegerField(min_value=1, max_value=300)
+    exerciseResults = ExerciseResultSerializer(many=True, required=False, default=list)
+    startedAt = serializers.DateTimeField(required=False, allow_null=True)
 
 
 class UserProfileSerializer(serializers.ModelSerializer):

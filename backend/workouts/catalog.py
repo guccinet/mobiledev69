@@ -49,10 +49,55 @@ BASE_ROUTINES = {
         ("pike-hold", "Pike Hold", "ไหล่และหลัง", "seconds", 20),
     ],
 }
+
+SHOULDER_EXERCISE_IDS = {
+    "reverse-snow-angels",
+    "swimmers",
+    "pike-hold",
+}
+
+
+def _with_focus(routine, focus):
+    return [
+        (exercise_id, name, focus, unit, amount)
+        for exercise_id, name, _, unit, amount in routine
+    ]
+
+
+def _interleave(*routines):
+    result = []
+    for index in range(max(map(len, routines))):
+        result.extend(
+            routine[index]
+            for routine in routines
+            if index < len(routine)
+        )
+    return result
+
+
+BASE_ROUTINES["upper_body"] = _interleave(
+    _with_focus(BASE_ROUTINES["arms"], "แขน"),
+    _with_focus(BASE_ROUTINES["chest"], "หน้าอก"),
+    _with_focus(
+        [
+            exercise
+            for exercise in BASE_ROUTINES["shoulder_back"]
+            if exercise[0] in SHOULDER_EXERCISE_IDS
+        ],
+        "ไหล่",
+    ),
+)
+BASE_ROUTINES["back"] = _with_focus(BASE_ROUTINES["shoulder_back"], "หลัง")
+
 DIFFICULTY_MULTIPLIERS = {
     "beginner": 1.0,
     "intermediate": 1.35,
     "advanced": 1.7,
+}
+DIFFICULTY_SETS = {
+    "beginner": 1,
+    "intermediate": 2,
+    "advanced": 3,
 }
 REST_EXERCISE = {
     "id": "recovery-stretch",
@@ -69,7 +114,7 @@ REST_EXERCISE = {
 def exercise_catalog(focus, difficulty):
     multiplier = DIFFICULTY_MULTIPLIERS[difficulty]
     result = []
-    for exercise_id, name, label, unit, amount in BASE_ROUTINES[focus]:
+    for exercise_id, name, label, unit, amount in _routine_for_focus(focus):
         scaled_amount = max(5, round(amount * multiplier))
         result.append(
             {
@@ -78,7 +123,55 @@ def exercise_catalog(focus, difficulty):
                 "focus": label,
                 "durationSeconds": scaled_amount if unit == "seconds" else 40,
                 "level": DIFFICULTY_LABELS[difficulty],
-                "sets": 3 if difficulty == "beginner" else 4,
+                "sets": DIFFICULTY_SETS[difficulty],
+                "repetitions": scaled_amount,
+                "unit": unit,
+            }
+        )
+    return result
+
+
+def _routine_for_focus(focus):
+    if focus == "full_body":
+        unique_exercises = {}
+        for exercise in (
+            *BASE_ROUTINES["upper_body"],
+            *BASE_ROUTINES["abs"],
+            *BASE_ROUTINES["legs"],
+            *BASE_ROUTINES["back"],
+        ):
+            unique_exercises.setdefault(exercise[0], exercise)
+        return list(unique_exercises.values())
+    return BASE_ROUTINES[focus]
+
+
+def _full_body_exercises(day_number, difficulty):
+    multiplier = DIFFICULTY_MULTIPLIERS[difficulty]
+    routines = [
+        BASE_ROUTINES["upper_body"],
+        BASE_ROUTINES["abs"],
+        BASE_ROUTINES["legs"],
+        BASE_ROUTINES["back"],
+    ]
+    result = []
+    selected_ids = set()
+    for routine in routines:
+        index = (day_number - 1) % len(routine)
+        exercise = routine[index]
+        while exercise[0] in selected_ids:
+            index = (index + 1) % len(routine)
+            exercise = routine[index]
+        exercise_id, name, label, unit, amount = exercise
+        selected_ids.add(exercise_id)
+        scaled_amount = max(5, round(amount * multiplier))
+        result.append(
+            {
+                "id": exercise_id,
+                "name": name,
+                "focus": label,
+                "durationSeconds": scaled_amount if unit == "seconds" else 40,
+                "level": DIFFICULTY_LABELS[difficulty],
+                "sets": DIFFICULTY_SETS[difficulty],
                 "repetitions": scaled_amount,
                 "unit": unit,
             }
@@ -108,11 +201,17 @@ def make_plan(challenge):
             )
             completed_training_streak = 0
         else:
-            rotation = (day_number - 1) % len(exercises)
-            day_exercises = [
-                exercises[(rotation + offset) % len(exercises)]
-                for offset in range(4)
-            ]
+            if challenge.focus == "full_body":
+                day_exercises = _full_body_exercises(
+                    day_number,
+                    challenge.difficulty,
+                )
+            else:
+                rotation = (day_number - 1) % len(exercises)
+                day_exercises = [
+                    exercises[(rotation + offset) % len(exercises)]
+                    for offset in range(4)
+                ]
             title = f"{FOCUS_LABELS[challenge.focus]} · วันที่ {day_number}"
             if day_number in completed_days:
                 completed_training_streak += 1

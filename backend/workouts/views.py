@@ -76,7 +76,9 @@ def workout_json(workout):
         "dayNumber": workout.day_number,
         "durationMinutes": workout.duration_minutes,
         "exerciseCount": workout.exercise_count,
+        "exerciseResults": workout.exercise_results,
         "caloriesBurned": workout.calories_burned,
+        "startedAt": workout.started_at.isoformat() if workout.started_at else None,
         "completedAt": workout.completed_at.isoformat(),
     }
 
@@ -211,6 +213,14 @@ class WorkoutListView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         exercise_count = len(day["exercises"])
+        exercise_results = data["exerciseResults"]
+        if exercise_results and [
+            result["id"] for result in exercise_results
+        ] != [exercise["id"] for exercise in day["exercises"]]:
+            return Response(
+                {"detail": "รายละเอียดท่าฝึกไม่ตรงกับแผนของวันนี้"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         duration_minutes = data["durationMinutes"]
         profile, _ = UserProfile.objects.get_or_create(user=request.user)
         workout = Workout.objects.create(
@@ -219,6 +229,8 @@ class WorkoutListView(APIView):
             title=day["title"],
             duration_minutes=duration_minutes,
             exercise_count=exercise_count,
+            exercise_results=exercise_results,
+            started_at=data.get("startedAt"),
             calories_burned=estimate_calories_burned(
                 profile.weight_kg,
                 duration_minutes,

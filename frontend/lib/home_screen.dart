@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import 'exercise_guide.dart';
 import 'exercise_illustration.dart';
+import 'exercise_assets.dart';
 import 'progress_screen.dart';
 import 'workout_api.dart';
 import 'workout_view_model.dart';
@@ -13,6 +14,59 @@ const _ink = Color(0xFF192A23);
 const _muted = Color(0xFF66736C);
 const _lime = Color(0xFFB7D36B);
 const _orange = Color(0xFFE66A3D);
+const _readyCountdownSeconds = 10;
+const _warmupTransitionSeconds = 10;
+const _exerciseTransitionSeconds = 30;
+const _cooldownTransitionSeconds = 10;
+const _setRestSeconds = 30;
+const _estimatedSecondsPerRepetition = 3;
+
+class _WorkoutTimeEstimate {
+  const _WorkoutTimeEstimate({
+    required this.warmupSeconds,
+    required this.mainWorkoutSeconds,
+  });
+
+  final int warmupSeconds;
+  final int mainWorkoutSeconds;
+
+  int get totalSeconds => warmupSeconds + mainWorkoutSeconds;
+
+  String get summary =>
+      'รวมประมาณ ${(totalSeconds / 60).ceil()} นาที · '
+      'วอร์มอัพประมาณ ${(warmupSeconds / 60).ceil()} นาที + '
+      'ฝึกหลักประมาณ ${(mainWorkoutSeconds / 60).ceil()} นาที';
+}
+
+_WorkoutTimeEstimate _estimateWorkoutTime(List<Exercise> exercises) {
+  final warmupSeconds =
+      warmupMovements.fold<int>(
+        0,
+        (total, movement) => total + movement.durationSeconds,
+      ) +
+      _warmupTransitionSeconds * (warmupMovements.length - 1);
+  if (exercises.isEmpty) {
+    return _WorkoutTimeEstimate(
+      warmupSeconds: warmupSeconds,
+      mainWorkoutSeconds: 0,
+    );
+  }
+
+  final exerciseSeconds = exercises.fold<int>(0, (total, exercise) {
+    final sets = exercise.sets < 1 ? 1 : exercise.sets;
+    final workSeconds = exercise.unit == 'seconds'
+        ? exercise.durationSeconds
+        : exercise.repetitions * _estimatedSecondsPerRepetition;
+    return total + workSeconds * sets + _setRestSeconds * (sets - 1);
+  });
+  return _WorkoutTimeEstimate(
+    warmupSeconds: warmupSeconds,
+    mainWorkoutSeconds:
+        _readyCountdownSeconds +
+        exerciseSeconds +
+        _exerciseTransitionSeconds * (exercises.length - 1),
+  );
+}
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({
@@ -124,32 +178,15 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _focusAreas = [
-    ('abs', 'หน้าท้อง', Icons.self_improvement),
-    ('chest', 'หน้าอก', Icons.fitness_center),
-    ('arms', 'แขน', Icons.sports_gymnastics),
-    ('legs', 'ขา', Icons.directions_walk),
-    ('shoulder_back', 'ไหล่ & หลัง', Icons.accessibility_new),
-  ];
-  static const _levels = [
-    ('beginner', 'เริ่มฝึก'),
-    ('intermediate', 'ปานกลาง'),
-    ('advanced', 'ขั้นสูง'),
-  ];
-
-  String _focus = 'abs';
-  String _difficulty = 'beginner';
-  int _loadGeneration = 0;
   late Future<void> _loadTask;
-  WorkoutPlan? _plan;
   WorkoutStats _stats = const WorkoutStats(
     completedDays: 0,
     totalExercises: 0,
     totalCalories: 0,
     totalMinutes: 0,
   );
-  UserProfile _profile = const UserProfile(email: '');
   List<WeightEntry> _weightHistory = const [];
+  List<WorkoutRecord> _workouts = const [];
   Object? _loadError;
 
   @override
@@ -159,26 +196,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _load() async {
-    final generation = ++_loadGeneration;
-    final focus = _focus;
-    final difficulty = _difficulty;
     try {
       final results = await Future.wait<Object>([
-        widget.service.fetchPlan(focus: focus, difficulty: difficulty),
         widget.service.fetchStats(),
-        widget.service.fetchProfile(),
         widget.service.fetchWeightHistory(),
+        widget.service.fetchWorkouts(),
       ]);
-      if (!mounted || generation != _loadGeneration) return;
+      if (!mounted) return;
       setState(() {
-        _plan = results[0] as WorkoutPlan;
-        _stats = results[1] as WorkoutStats;
-        _profile = results[2] as UserProfile;
-        _weightHistory = results[3] as List<WeightEntry>;
+        _stats = results[0] as WorkoutStats;
+        _weightHistory = results[1] as List<WeightEntry>;
+        _workouts = results[2] as List<WorkoutRecord>;
         _loadError = null;
       });
     } catch (error) {
-      if (mounted && generation == _loadGeneration) {
+      if (mounted) {
         setState(() => _loadError = error);
       }
     }
@@ -191,30 +223,23 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadTask;
   }
 
-  Future<void> _setSelection({String? focus, String? difficulty}) async {
-    setState(() {
-      _focus = focus ?? _focus;
-      _difficulty = difficulty ?? _difficulty;
-      _plan = null;
-      _loadError = null;
-      _loadTask = _load();
-    });
-    await _loadTask;
-  }
-
-  Future<void> _openWorkout(WorkoutPlanDay day) async {
-    if (!day.isAvailable && !day.isCompleted) return;
-    final completed = await Navigator.of(context).push<bool>(
+  Future<void> _openCategory(WorkoutCategory category) async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => ExerciseDetailScreen(
-          service: widget.service,
-          day: day,
-          focus: _focus,
-          difficulty: _difficulty,
-        ),
+        builder: (_) =>
+            WorkoutCategoryScreen(service: widget.service, category: category),
       ),
     );
-    if (completed == true) await _refresh();
+    if (mounted) await _refresh();
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkoutHistoryScreen(service: widget.service),
+      ),
+    );
+    if (mounted) await _refresh();
   }
 
   Future<void> _signOut() async {
@@ -235,11 +260,10 @@ class _HomeScreenState extends State<HomeScreen> {
       child: FutureBuilder<void>(
         future: _loadTask,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting &&
-              _plan == null) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (_loadError != null && _plan == null) {
+          if (_loadError != null) {
             return _ConnectionError(error: _loadError!, onRetry: _refresh);
           }
           return RefreshIndicator(
@@ -252,12 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   sliver: SliverList.list(
                     children: [
                       _TopBar(
-                        onOpenHistory: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                WorkoutHistoryScreen(service: widget.service),
-                          ),
-                        ),
+                        onOpenHistory: _openHistory,
                         onOpenProfile: () async {
                           await Navigator.of(context).push<void>(
                             MaterialPageRoute(
@@ -275,9 +294,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         onSignOut: _signOut,
                       ),
+                      const SizedBox(height: 16),
+                      _StatsCard(stats: _stats),
+                      const SizedBox(height: 16),
+                      _RecentWorkoutCard(
+                        workouts: _workouts,
+                        onOpen: _openHistory,
+                      ),
                       const SizedBox(height: 26),
                       const Text(
-                        'พื้นที่เล็ก ๆ\nเพื่อร่างกายที่ดีขึ้น',
+                        'ออกกำลังกายที่บ้าน',
                         style: TextStyle(
                           fontSize: 34,
                           height: 1.12,
@@ -285,8 +311,35 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: _ink,
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      _StatsCard(stats: _stats, profile: _profile),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'เลือกกลุ่มกล้ามเนื้อเพื่อดูแผนฝึก',
+                        style: TextStyle(color: _muted),
+                      ),
+                      const SizedBox(height: 18),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final cardWidth = (constraints.maxWidth - 12) / 2;
+                          return Wrap(
+                            key: const ValueKey('workout-category-grid'),
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              for (final category in workoutCategories)
+                                SizedBox(
+                                  width: cardWidth,
+                                  child: AspectRatio(
+                                    aspectRatio: 0.94,
+                                    child: _WorkoutCategoryCard(
+                                      category: category,
+                                      onTap: () => _openCategory(category),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
                       if (isWeightUpdateDue(_weightHistory)) ...[
                         const SizedBox(height: 12),
                         _WeightReminderCard(
@@ -299,70 +352,328 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 28),
-                      const _SectionHeading(
-                        title: 'เลือกพื้นที่ฝึก',
-                        trailing: 'NO EQUIPMENT',
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _focusAreas
-                            .map(
-                              (area) => ChoiceChip(
-                                avatar: Icon(area.$3, size: 17),
-                                label: Text(area.$2),
-                                selected: _focus == area.$1,
-                                onSelected: (_) =>
-                                    _setSelection(focus: area.$1),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                      const SizedBox(height: 22),
-                      const _SectionHeading(
-                        title: 'ระดับความยาก',
-                        trailing: 'เลือกให้เหมาะกับคุณ',
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        children: _levels
-                            .map(
-                              (level) => ChoiceChip(
-                                label: Text(level.$2),
-                                selected: _difficulty == level.$1,
-                                onSelected: (_) =>
-                                    _setSelection(difficulty: level.$1),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                      const SizedBox(height: 28),
-                      _SectionHeading(
-                        title: 'ชาเลนจ์ 4 สัปดาห์',
-                        trailing: _plan == null
-                            ? ''
-                            : 'วันที่ ${_plan!.currentDay} / 28',
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${_focusAreas.firstWhere((item) => item.$1 == _focus).$2} · '
-                        '${_levels.firstWhere((item) => item.$1 == _difficulty).$2}',
-                        style: const TextStyle(color: _muted),
-                      ),
-                      const SizedBox(height: 14),
-                      if (_plan case final plan?)
-                        _ChallengeCalendar(plan: plan, onTapDay: _openWorkout)
-                      else
-                        const LinearProgressIndicator(),
-                      const SizedBox(height: 28),
                     ],
                   ),
                 ),
               ],
             ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class _WorkoutCategoryCard extends StatelessWidget {
+  const _WorkoutCategoryCard({required this.category, required this.onTap});
+
+  final WorkoutCategory category;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(16),
+    child: InkWell(
+      key: ValueKey('category-${category.focus}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
+              child: ColoredBox(
+                color: const Color(0xFFF4F2EA),
+                child: Image.asset(
+                  category.image,
+                  package: 'home_workout_frontend',
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Center(
+                    child: Icon(Icons.image_not_supported_outlined, size: 32),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  category.title,
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  category.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _muted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _RecentWorkoutCard extends StatelessWidget {
+  const _RecentWorkoutCard({required this.workouts, required this.onOpen});
+
+  final List<WorkoutRecord> workouts;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final latest = workouts.isEmpty ? null : workouts.first;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'การฝึกล่าสุด',
+              style: TextStyle(
+                color: _ink,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              latest == null
+                  ? 'เริ่มฝึกเพื่อบันทึกความคืบหน้าของคุณ'
+                  : '${latest.title} · ${workoutFocusLabel(latest.focus)}',
+              style: const TextStyle(color: _muted),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const ValueKey('open-recent-workouts'),
+                onPressed: onOpen,
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: const Text('ประวัติและปฏิทิน'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WorkoutCategoryScreen extends StatefulWidget {
+  const WorkoutCategoryScreen({
+    super.key,
+    required this.service,
+    required this.category,
+    this.initialDifficulty = 'beginner',
+  });
+
+  final WorkoutViewModel service;
+  final WorkoutCategory category;
+  final String initialDifficulty;
+
+  @override
+  State<WorkoutCategoryScreen> createState() => _WorkoutCategoryScreenState();
+}
+
+class _WorkoutCategoryScreenState extends State<WorkoutCategoryScreen> {
+  static const _levels = [
+    ('beginner', 'เริ่มฝึก'),
+    ('intermediate', 'ปานกลาง'),
+    ('advanced', 'ขั้นสูง'),
+  ];
+
+  late String _difficulty = widget.initialDifficulty;
+  late Future<WorkoutPlan> _planTask;
+
+  @override
+  void initState() {
+    super.initState();
+    _planTask = _loadPlan();
+  }
+
+  Future<WorkoutPlan> _loadPlan() => widget.service.fetchPlan(
+    focus: widget.category.focus,
+    difficulty: _difficulty,
+  );
+
+  Future<void> _selectDifficulty(String difficulty) async {
+    setState(() {
+      _difficulty = difficulty;
+      _planTask = _loadPlan();
+    });
+  }
+
+  Future<void> _openDay(WorkoutPlan plan, WorkoutPlanDay day) async {
+    if (day.isRestDay || (!day.isAvailable && !day.isCompleted)) return;
+    final completedWorkout = await Navigator.of(context).push<WorkoutRecord>(
+      MaterialPageRoute(
+        builder: (_) => ExerciseDetailScreen(
+          service: widget.service,
+          day: day,
+          focus: widget.category.focus,
+          difficulty: _difficulty,
+        ),
+      ),
+    );
+    if (completedWorkout != null && mounted) {
+      setState(() {
+        _planTask = _loadPlan();
+      });
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkoutSummaryScreen(
+            service: widget.service,
+            workout: completedWorkout,
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.category.title)),
+    body: SafeArea(
+      child: FutureBuilder<WorkoutPlan>(
+        future: _planTask,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return _ConnectionError(
+              error: snapshot.error!,
+              onRetry: () => setState(() {
+                _planTask = _loadPlan();
+              }),
+            );
+          }
+          final plan = snapshot.data!;
+          final today = plan.days[plan.currentDay - 1];
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: ColoredBox(
+                  color: const Color(0xFFF4F2EA),
+                  child: Image.asset(
+                    widget.category.image,
+                    package: 'home_workout_frontend',
+                    height: 190,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              const _SectionHeading(
+                title: 'ระดับความยาก',
+                trailing: 'เลือกให้เหมาะกับคุณ',
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: _levels
+                    .map(
+                      (level) => ChoiceChip(
+                        label: Text(level.$2),
+                        selected: _difficulty == level.$1,
+                        onSelected: (_) => _selectDifficulty(level.$1),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 24),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ชาเลนจ์ 4 สัปดาห์ · วันที่ ${plan.currentDay} / 28',
+                        style: const TextStyle(
+                          color: _ink,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(today.title, style: const TextStyle(color: _muted)),
+                      if (today.isRestDay) ...[
+                        const SizedBox(height: 14),
+                        const Text(
+                          'วันนี้เป็นวันพักฟื้น ไม่ต้องเริ่มการฝึก',
+                          style: TextStyle(
+                            color: Color(0xFF658344),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          '${today.exercises.length} ท่า · '
+                          '${_estimateWorkoutTime(today.exercises).summary}',
+                          style: const TextStyle(color: _muted),
+                        ),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const ValueKey('start-category-workout'),
+                            onPressed: today.isAvailable || today.isCompleted
+                                ? () => _openDay(plan, today)
+                                : null,
+                            icon: Icon(
+                              today.isCompleted
+                                  ? Icons.visibility_outlined
+                                  : Icons.play_arrow,
+                            ),
+                            label: Text(
+                              today.isCompleted
+                                  ? 'ดูท่าฝึกวันนี้'
+                                  : 'เริ่มฝึกวันนี้',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => WorkoutHistoryScreen(
+                      service: widget.service,
+                      initialFocus: widget.category.focus,
+                      initialDifficulty: _difficulty,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: const Text('ดูปฏิทินและประวัติการฝึก'),
+              ),
+            ],
           );
         },
       ),
@@ -464,10 +775,9 @@ class _WeightReminderCard extends StatelessWidget {
 }
 
 class _StatsCard extends StatelessWidget {
-  const _StatsCard({required this.stats, required this.profile});
+  const _StatsCard({required this.stats});
 
   final WorkoutStats stats;
-  final UserProfile profile;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -481,11 +791,6 @@ class _StatsCard extends StatelessWidget {
         Row(
           children: [
             _StatItem(
-              key: const ValueKey('stat-total-exercises'),
-              value: '${stats.totalExercises}',
-              label: 'ท่าที่ฝึก',
-            ),
-            _StatItem(
               key: const ValueKey('stat-total-calories'),
               value: stats.totalCalories?.toString() ?? '—',
               label: 'แคลอรีรวม',
@@ -497,9 +802,6 @@ class _StatsCard extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        _BodySilhouetteStat(profile: profile),
-        const SizedBox(height: 8),
         const Text(
           'แคลอรีประมาณด้วย MET · คิดเฉพาะรายการที่มีน้ำหนัก',
           style: TextStyle(color: Color(0xFFD5DCD7), fontSize: 11),
@@ -507,129 +809,6 @@ class _StatsCard extends StatelessWidget {
       ],
     ),
   );
-}
-
-class _BodySilhouetteStat extends StatelessWidget {
-  const _BodySilhouetteStat({required this.profile});
-
-  final UserProfile profile;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'รูปร่างโดยประมาณจากส่วนสูงและน้ำหนักในโปรไฟล์',
-    child: Tooltip(
-      message: profile.heightCm == null || profile.weightKg == null
-          ? 'เพิ่มน้ำหนักและส่วนสูงในโปรไฟล์เพื่อปรับภาพสัญลักษณ์'
-          : 'ภาพสัญลักษณ์โดยประมาณจากข้อมูลโปรไฟล์ ไม่ใช่ภาพร่างกายจริง',
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: 42,
-            height: 46,
-            child: CustomPaint(
-              key: const ValueKey('profile-body-silhouette'),
-              painter: _BodySilhouettePainter(
-                heightCm: profile.heightCm,
-                weightKg: profile.weightKg,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          const Text(
-            'รูปร่างโดยประมาณ',
-            style: TextStyle(color: Color(0xFFD5DCD7), fontSize: 10),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _BodySilhouettePainter extends CustomPainter {
-  const _BodySilhouettePainter({
-    required this.heightCm,
-    required this.weightKg,
-  });
-
-  final double? heightCm;
-  final double? weightKg;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final heightFactor = heightCm == null
-        ? .9
-        : (.78 + ((heightCm! - 140) / 70).clamp(0, 1) * .22).toDouble();
-    final bmi = heightCm == null || weightKg == null || heightCm! <= 0
-        ? 22.0
-        : weightKg! / ((heightCm! / 100) * (heightCm! / 100));
-    final widthFactor = (.78 + ((bmi - 16) / 24).clamp(0, 1) * .42);
-    final figureHeight = size.height * heightFactor;
-    final figureWidth = size.width * widthFactor;
-    final centerX = size.width / 2;
-    final top = (size.height - figureHeight) / 2;
-    final fill = Paint()..color = Colors.white;
-    final outline = Paint()
-      ..color = const Color(0xFFD5DCD7)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .7;
-
-    canvas.save();
-    canvas.translate(centerX, top);
-    canvas.scale(figureWidth / 48, figureHeight / 100);
-
-    canvas.drawOval(const Rect.fromLTWH(-6, 0, 12, 15), fill);
-    canvas.drawOval(const Rect.fromLTWH(-6, 0, 12, 15), outline);
-
-    final torso = Path()
-      ..moveTo(-5, 17)
-      ..quadraticBezierTo(-12, 18, -15, 24)
-      ..lineTo(-11, 43)
-      ..lineTo(-9, 57)
-      ..quadraticBezierTo(0, 61, 9, 57)
-      ..lineTo(11, 43)
-      ..lineTo(15, 24)
-      ..quadraticBezierTo(12, 18, 5, 17)
-      ..close();
-    canvas.drawPath(torso, fill);
-    canvas.drawPath(torso, outline);
-
-    final limbs = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round;
-    final limbOutline = Paint()
-      ..color = const Color(0xFFD5DCD7)
-      ..strokeWidth = 5.7
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-    for (final side in const [-1.0, 1.0]) {
-      final shoulder = Offset(side * 12, 22);
-      final elbow = Offset(side * 17, 39);
-      final wrist = Offset(side * 18, 53);
-      final hip = Offset(side * 6, 56);
-      final knee = Offset(side * 7, 76);
-      final ankle = Offset(side * 8, 96);
-      for (final points in [
-        [shoulder, elbow],
-        [elbow, wrist],
-        [hip, knee],
-        [knee, ankle],
-      ]) {
-        final path = Path()
-          ..moveTo(points[0].dx, points[0].dy)
-          ..lineTo(points[1].dx, points[1].dy);
-        canvas.drawPath(path, limbOutline);
-        canvas.drawPath(path, limbs);
-      }
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_BodySilhouettePainter oldDelegate) =>
-      oldDelegate.heightCm != heightCm || oldDelegate.weightKg != weightKg;
 }
 
 class _StatItem extends StatelessWidget {
@@ -774,6 +953,475 @@ class _ChallengeCalendar extends StatelessWidget {
   );
 }
 
+class _WorkoutActivityCalendar extends StatelessWidget {
+  const _WorkoutActivityCalendar({
+    required this.workoutsByDate,
+    required this.visibleMonth,
+    required this.onMonthChanged,
+    required this.onTapDate,
+  });
+
+  static const _monthNames = [
+    'มกราคม',
+    'กุมภาพันธ์',
+    'มีนาคม',
+    'เมษายน',
+    'พฤษภาคม',
+    'มิถุนายน',
+    'กรกฎาคม',
+    'สิงหาคม',
+    'กันยายน',
+    'ตุลาคม',
+    'พฤศจิกายน',
+    'ธันวาคม',
+  ];
+  static const _weekdays = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
+
+  final Map<DateTime, List<WorkoutRecord>> workoutsByDate;
+  final DateTime visibleMonth;
+  final ValueChanged<DateTime> onMonthChanged;
+  final void Function(DateTime date, List<WorkoutRecord> workouts) onTapDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final firstOfMonth = DateTime(visibleMonth.year, visibleMonth.month);
+    final daysInMonth = DateTime(
+      visibleMonth.year,
+      visibleMonth.month + 1,
+      0,
+    ).day;
+    final blanks = firstOfMonth.weekday - 1;
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    final cells = <Widget>[
+      for (var index = 0; index < blanks; index++) const SizedBox(height: 44),
+      for (var dayNumber = 1; dayNumber <= daysInMonth; dayNumber++)
+        _buildDayCell(dayNumber, todayDate),
+    ];
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            IconButton(
+              key: const ValueKey('activity-calendar-previous-month'),
+              onPressed: () => onMonthChanged(
+                DateTime(visibleMonth.year, visibleMonth.month - 1),
+              ),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Expanded(
+              child: Text(
+                '${_monthNames[visibleMonth.month - 1]} ${visibleMonth.year}',
+                key: const ValueKey('activity-calendar-month'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: _ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('activity-calendar-next-month'),
+              onPressed: () => onMonthChanged(
+                DateTime(visibleMonth.year, visibleMonth.month + 1),
+              ),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+        Row(
+          children: _weekdays
+              .map(
+                (weekday) => Expanded(
+                  child: Center(
+                    child: Text(
+                      weekday,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
+        ),
+        const SizedBox(height: 6),
+        GridView.count(
+          crossAxisCount: 7,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 4,
+          crossAxisSpacing: 4,
+          childAspectRatio: 1.15,
+          children: cells,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDayCell(int dayNumber, DateTime today) {
+    final date = DateTime(visibleMonth.year, visibleMonth.month, dayNumber);
+    final workouts = workoutsByDate[date] ?? const <WorkoutRecord>[];
+    final dateKey =
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+    final isToday =
+        date.year == today.year &&
+        date.month == today.month &&
+        date.day == today.day;
+    return InkWell(
+      key: ValueKey('activity-day-$dateKey'),
+      borderRadius: BorderRadius.circular(9),
+      onTap: workouts.isEmpty ? null : () => onTapDate(date, workouts),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: workouts.isNotEmpty
+              ? _lime.withValues(alpha: 0.55)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          border: isToday ? Border.all(color: _ink, width: 1.2) : null,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              '$dayNumber',
+              style: TextStyle(
+                color: workouts.isNotEmpty ? _ink : _muted,
+                fontSize: 13,
+                fontWeight: workouts.isNotEmpty || isToday
+                    ? FontWeight.w800
+                    : FontWeight.w500,
+              ),
+            ),
+            if (workouts.isNotEmpty)
+              Container(
+                width: 4,
+                height: 4,
+                margin: const EdgeInsets.only(top: 2),
+                decoration: const BoxDecoration(
+                  color: _ink,
+                  shape: BoxShape.circle,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WorkoutDateSummaryScreen extends StatelessWidget {
+  const WorkoutDateSummaryScreen({
+    super.key,
+    required this.date,
+    required this.workouts,
+    required this.onOpenWorkout,
+    required this.onEditWorkout,
+    required this.onDeleteWorkout,
+  });
+
+  final DateTime date;
+  final List<WorkoutRecord> workouts;
+  final ValueChanged<WorkoutRecord> onOpenWorkout;
+  final ValueChanged<WorkoutRecord> onEditWorkout;
+  final ValueChanged<WorkoutRecord> onDeleteWorkout;
+
+  @override
+  Widget build(BuildContext context) {
+    final sortedWorkouts = [...workouts]
+      ..sort((left, right) => left.completedAt.compareTo(right.completedAt));
+    return Scaffold(
+      appBar: AppBar(title: Text('สรุปการฝึก · ${date.day}/${date.month}')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            'วันที่ ${date.day}/${date.month}/${date.year}',
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 23,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${workouts.length} รายการฝึก',
+            style: const TextStyle(color: _muted),
+          ),
+          const SizedBox(height: 18),
+          for (final workout in sortedWorkouts)
+            _WorkoutSessionCard(
+              workout: workout,
+              onTap: () => onOpenWorkout(workout),
+              onEdit: () => onEditWorkout(workout),
+              onDelete: () => onDeleteWorkout(workout),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkoutSessionCard extends StatelessWidget {
+  const _WorkoutSessionCard({
+    required this.workout,
+    required this.onTap,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final WorkoutRecord workout;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _workoutCategoryImage(workout.focus);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        key: ValueKey('workout-session-${workout.id}'),
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 60,
+            height: 60,
+            child: image == null
+                ? const ColoredBox(
+                    color: Color(0xFFF4F2EA),
+                    child: Icon(Icons.fitness_center, color: _ink),
+                  )
+                : Image.asset(
+                    image,
+                    package: 'home_workout_frontend',
+                    fit: BoxFit.cover,
+                  ),
+          ),
+        ),
+        title: Text(
+          '${workoutFocusLabel(workout.focus)} '
+          '(${workoutDifficultyLabel(workout.difficulty)})',
+          style: const TextStyle(color: _ink, fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          '${workout.durationMinutes} นาที · '
+          '${workout.caloriesBurned == null ? 'ยังคำนวณแคลอรีไม่ได้' : '${workout.caloriesBurned} kcal'}',
+          style: const TextStyle(color: _muted, fontSize: 12),
+        ),
+        trailing: PopupMenuButton<String>(
+          tooltip: 'จัดการรายการ',
+          onSelected: (action) {
+            if (action == 'edit') onEdit();
+            if (action == 'delete') onDelete();
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'edit', child: Text('แก้ไข')),
+            PopupMenuItem(value: 'delete', child: Text('ลบ')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WorkoutSummaryScreen extends StatelessWidget {
+  const WorkoutSummaryScreen({
+    super.key,
+    required this.service,
+    required this.workout,
+  });
+
+  final WorkoutViewModel service;
+  final WorkoutRecord workout;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('สรุปการออกกำลังกาย')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        children: [
+          Text(
+            '${workoutFocusLabel(workout.focus)} '
+            '(${workoutDifficultyLabel(workout.difficulty)}) · '
+            'วันที่ ${workout.dayNumber}',
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'วันที่ ${(workout.startedAt ?? workout.completedAt).toLocal().day}/'
+            '${(workout.startedAt ?? workout.completedAt).toLocal().month}/'
+            '${(workout.startedAt ?? workout.completedAt).toLocal().year}',
+            style: const TextStyle(color: _muted),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _formatWorkoutStartTime(workout.startedAt),
+            key: const ValueKey('summary-start-time'),
+            style: const TextStyle(color: _muted),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _SummaryMetric(
+                      label: 'เวลาฝึกรวม',
+                      value: '${workout.durationMinutes} นาที',
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _SummaryMetric(
+                      label: 'แคลอรีโดยประมาณ',
+                      value: workout.caloriesBurned == null
+                          ? 'ยังคำนวณไม่ได้'
+                          : '${workout.caloriesBurned} kcal',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          const _SectionHeading(title: 'ท่าที่ฝึก', trailing: ''),
+          const SizedBox(height: 10),
+          if (workout.exerciseResults.isEmpty)
+            const Text(
+              'รายการนี้ไม่มีรายละเอียดรายท่า เนื่องจากบันทึกก่อนเพิ่มฟังก์ชันสรุปท่า',
+              style: TextStyle(color: _muted),
+            )
+          else
+            for (final result in workout.exerciseResults)
+              _WorkoutExerciseSummaryTile(result: result),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            key: const ValueKey('summary-home'),
+            onPressed: () =>
+                Navigator.of(context).popUntil((route) => route.isFirst),
+            icon: const Icon(Icons.home_outlined),
+            label: const Text('กลับหน้าหลัก'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const ValueKey('summary-calendar'),
+            onPressed: () {
+              Navigator.of(context).pushAndRemoveUntil<void>(
+                MaterialPageRoute(
+                  builder: (_) => WorkoutHistoryScreen(service: service),
+                ),
+                (route) => route.isFirst,
+              );
+            },
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: const Text('ดูปฏิทิน'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SummaryMetric extends StatelessWidget {
+  const _SummaryMetric({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: const TextStyle(color: _muted, fontSize: 12)),
+      const SizedBox(height: 4),
+      Text(
+        value,
+        style: const TextStyle(
+          color: _ink,
+          fontSize: 16,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    ],
+  );
+}
+
+class _WorkoutExerciseSummaryTile extends StatelessWidget {
+  const _WorkoutExerciseSummaryTile({required this.result});
+
+  final WorkoutExerciseResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = exerciseImageAssets[result.id];
+    final minutes = (result.activeSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (result.activeSeconds % 60).toString().padLeft(2, '0');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 64,
+            height: 64,
+            child: image == null
+                ? const ColoredBox(
+                    color: Color(0xFFF4F2EA),
+                    child: Icon(Icons.fitness_center, color: _ink),
+                  )
+                : Image.asset(
+                    image,
+                    package: 'home_workout_frontend',
+                    fit: BoxFit.cover,
+                  ),
+          ),
+        ),
+        title: Text(
+          result.name,
+          style: const TextStyle(color: _ink, fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          'เวลาออกแรง $minutes:$seconds',
+          style: const TextStyle(color: _muted, fontSize: 12),
+        ),
+      ),
+    );
+  }
+}
+
+String? _workoutCategoryImage(String focus) {
+  for (final category in workoutCategories) {
+    if (category.focus == focus) return category.image;
+  }
+  return switch (focus) {
+    'arms' || 'chest' => 'assets/exercises/menu-arm-chest.jpg',
+    'shoulder_back' => 'assets/exercises/menu-back.jpg',
+    _ => null,
+  };
+}
+
+String _formatWorkoutStartTime(DateTime? startedAt) {
+  if (startedAt == null) return 'เวลาเริ่มไม่ระบุ';
+  final localTime = startedAt.toLocal();
+  final hour = localTime.hour.toString().padLeft(2, '0');
+  final minute = localTime.minute.toString().padLeft(2, '0');
+  return 'เวลาเริ่มฝึก $hour:$minute น.';
+}
+
 class ExerciseDetailScreen extends StatefulWidget {
   const ExerciseDetailScreen({
     super.key,
@@ -792,16 +1440,50 @@ class ExerciseDetailScreen extends StatefulWidget {
   State<ExerciseDetailScreen> createState() => _ExerciseDetailScreenState();
 }
 
+enum _WorkoutCountdownPhase {
+  ready,
+  setRest,
+  exerciseTransition;
+
+  String get skipLabel => switch (this) {
+    ready => 'ช่วงเตรียมตัว',
+    setRest => 'เวลาพัก',
+    exerciseTransition => 'ช่วงเปลี่ยนท่า',
+  };
+}
+
+enum _WorkoutStage { warmup, main, cooldown }
+
 class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
   final Stopwatch _stopwatch = Stopwatch();
   Timer? _timerTicker;
+  _WorkoutStage _stage = _WorkoutStage.main;
   bool _saving = false;
+  bool _allowPop = false;
+  bool _workoutStarted = false;
+  bool _returningFromCooldown = false;
   bool _timerRunning = false;
   Duration _elapsed = Duration.zero;
   int _exerciseIndex = 0;
+  int _setIndex = 1;
   int _remainingSeconds = 0;
+  int _warmupIndex = 0;
+  int _cooldownIndex = 0;
+  int _movementRemainingSeconds = 0;
+  int _countdownRemaining = 0;
+  int _activeExerciseSeconds = 0;
+  _WorkoutCountdownPhase? _countdownPhase;
+  late final List<Duration> _exerciseDurations;
+  late final DateTime _sessionStartedAt;
+  WorkoutRecord? _completedWorkout;
 
   Exercise get _exercise => widget.day.exercises[_exerciseIndex];
+
+  GuidedMovement get _warmupMovement => warmupMovements[_warmupIndex];
+
+  GuidedMovement get _cooldownMovement => cooldownMovements[_cooldownIndex];
+
+  int get _setCount => _exercise.sets < 1 ? 1 : _exercise.sets;
 
   bool get _isTimedExercise =>
       widget.day.exercises.isNotEmpty && _exercise.unit == 'seconds';
@@ -813,10 +1495,18 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _sessionStartedAt = DateTime.now();
+    _exerciseDurations = List.filled(
+      widget.day.exercises.length,
+      Duration.zero,
+    );
     _remainingSeconds = _initialRemainingSeconds;
     if (!widget.day.isCompleted && !widget.day.isRestDay) {
-      _stopwatch.start();
       _timerRunning = true;
+      if (widget.day.exercises.isNotEmpty) {
+        _stage = _WorkoutStage.warmup;
+        _movementRemainingSeconds = _warmupMovement.durationSeconds;
+      }
     }
     _timerTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted ||
@@ -825,12 +1515,45 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
           widget.day.isRestDay) {
         return;
       }
+      var finishCooldown = false;
       setState(() {
-        _elapsed = _stopwatch.elapsed;
-        if (_isTimedExercise && _remainingSeconds > 0) {
-          _remainingSeconds--;
+        if (_countdownPhase != null) {
+          if (_stage == _WorkoutStage.main && _workoutStarted) {
+            _elapsed = _stopwatch.elapsed;
+          }
+          if (_countdownRemaining > 1) {
+            _countdownRemaining--;
+          } else {
+            _countdownRemaining = 0;
+            _completeCountdown();
+          }
+        } else if (_stage == _WorkoutStage.warmup) {
+          if (_movementRemainingSeconds > 1) {
+            _movementRemainingSeconds--;
+          } else if (_warmupIndex < warmupMovements.length - 1) {
+            _startCountdown(_WorkoutCountdownPhase.exerciseTransition);
+          } else {
+            _stage = _WorkoutStage.main;
+            _startCountdown(_WorkoutCountdownPhase.ready);
+          }
+        } else if (_stage == _WorkoutStage.cooldown) {
+          if (_movementRemainingSeconds > 1) {
+            _movementRemainingSeconds--;
+          } else if (_cooldownIndex < cooldownMovements.length - 1) {
+            _startCountdown(_WorkoutCountdownPhase.exerciseTransition);
+          } else {
+            finishCooldown = true;
+          }
+        } else {
+          _elapsed = _stopwatch.elapsed;
+          _activeExerciseSeconds++;
+          if (_isTimedExercise && _remainingSeconds > 0) {
+            _remainingSeconds--;
+            if (_remainingSeconds == 0) _stopExerciseSegment();
+          }
         }
       });
+      if (finishCooldown) _finishCooldown();
     });
   }
 
@@ -852,10 +1575,81 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
     setState(() {
       if (_timerRunning) {
         _stopwatch.stop();
-      } else {
+      } else if (_stage == _WorkoutStage.main && _workoutStarted) {
         _stopwatch.start();
       }
       _timerRunning = !_timerRunning;
+    });
+  }
+
+  void _startCountdown(_WorkoutCountdownPhase phase) {
+    if (_stage == _WorkoutStage.main &&
+        (phase == _WorkoutCountdownPhase.setRest ||
+            phase == _WorkoutCountdownPhase.exerciseTransition)) {
+      _stopExerciseSegment();
+    }
+    _countdownPhase = phase;
+    _countdownRemaining = switch (phase) {
+      _WorkoutCountdownPhase.ready => _readyCountdownSeconds,
+      _WorkoutCountdownPhase.exerciseTransition => switch (_stage) {
+        _WorkoutStage.warmup => _warmupTransitionSeconds,
+        _WorkoutStage.main => _exerciseTransitionSeconds,
+        _WorkoutStage.cooldown => _cooldownTransitionSeconds,
+      },
+      _WorkoutCountdownPhase.setRest => _setRestSeconds,
+    };
+  }
+
+  void _stopExerciseSegment() {
+    if (_exerciseIndex < _exerciseDurations.length) {
+      _exerciseDurations[_exerciseIndex] += Duration(
+        seconds: _activeExerciseSeconds,
+      );
+      _activeExerciseSeconds = 0;
+    }
+  }
+
+  void _completeCountdown() {
+    final phase = _countdownPhase;
+    _countdownPhase = null;
+    switch (phase) {
+      case _WorkoutCountdownPhase.ready:
+        _workoutStarted = true;
+        if (_timerRunning) _stopwatch.start();
+      case _WorkoutCountdownPhase.setRest:
+        _setIndex++;
+        _remainingSeconds = _initialRemainingSeconds;
+      case _WorkoutCountdownPhase.exerciseTransition:
+        if (_stage == _WorkoutStage.warmup) {
+          _warmupIndex++;
+          _movementRemainingSeconds = _warmupMovement.durationSeconds;
+        } else if (_stage == _WorkoutStage.cooldown) {
+          _cooldownIndex++;
+          _movementRemainingSeconds = _cooldownMovement.durationSeconds;
+        } else {
+          _exerciseIndex++;
+          _setIndex = 1;
+          _remainingSeconds = _initialRemainingSeconds;
+        }
+      case null:
+        break;
+    }
+  }
+
+  void _skipCountdown() {
+    if (_countdownPhase == null) return;
+    setState(() {
+      _countdownRemaining = 0;
+      _completeCountdown();
+    });
+  }
+
+  void _skipWarmup() {
+    if (_stage != _WorkoutStage.warmup) return;
+    setState(() {
+      _stage = _WorkoutStage.main;
+      _movementRemainingSeconds = 0;
+      _startCountdown(_WorkoutCountdownPhase.ready);
     });
   }
 
@@ -864,201 +1658,424 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
       Navigator.of(context).pop();
       return;
     }
+    if (_stage != _WorkoutStage.main) return;
+    if (widget.day.exercises.isEmpty) return;
     if (widget.day.isCompleted) {
       if (_isLastExercise) {
         Navigator.of(context).pop();
       } else {
         setState(() {
           _exerciseIndex++;
+          _setIndex = 1;
           _remainingSeconds = _initialRemainingSeconds;
         });
       }
       return;
     }
-    if (_isLastExercise) {
-      _finishWorkout();
+    if (_countdownPhase != null ||
+        (_isTimedExercise && _remainingSeconds > 0)) {
       return;
     }
     setState(() {
-      _exerciseIndex++;
-      _remainingSeconds = _initialRemainingSeconds;
+      if (_setIndex < _setCount) {
+        _startCountdown(_WorkoutCountdownPhase.setRest);
+      } else if (!_isLastExercise) {
+        _startCountdown(_WorkoutCountdownPhase.exerciseTransition);
+      }
+    });
+    if (_setIndex >= _setCount && _isLastExercise) _finishWorkout();
+  }
+
+  Future<void> _confirmExit() async {
+    if (_saving || _stage == _WorkoutStage.cooldown) return;
+    final wasRunning = _timerRunning;
+    if (wasRunning) {
+      setState(() {
+        _timerRunning = false;
+        _stopwatch.stop();
+      });
+    }
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('ออกจากการฝึก?'),
+        content: const Text('ความคืบหน้าที่ยังไม่บันทึกจะหายไป'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('ฝึกต่อ'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('ออกจากการฝึก'),
+          ),
+        ],
+      ),
+    );
+    if (shouldExit == true && mounted) {
+      setState(() => _allowPop = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).pop();
+      });
+    } else if (mounted && wasRunning) {
+      setState(() {
+        _timerRunning = true;
+        if (_stage == _WorkoutStage.main && _workoutStarted) {
+          _stopwatch.start();
+        }
+      });
+    }
+  }
+
+  void _skipCooldown() => _finishCooldown();
+
+  void _finishCooldown() {
+    if (_returningFromCooldown || !mounted) return;
+    _returningFromCooldown = true;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop(_completedWorkout);
     });
   }
 
   Future<void> _finishWorkout() async {
-    setState(() => _saving = true);
+    if (_saving) return;
+    final wasRunning = _timerRunning;
+    setState(() {
+      _saving = true;
+      _timerRunning = false;
+    });
+    _stopwatch.stop();
+    _stopExerciseSegment();
     final minutes = (_stopwatch.elapsed.inSeconds / 60)
         .ceil()
         .clamp(1, 300)
         .toInt();
     try {
-      await widget.service.createWorkout(
+      final workout = await widget.service.createWorkout(
         focus: widget.focus,
         difficulty: widget.difficulty,
         dayNumber: widget.day.dayNumber,
         durationMinutes: minutes,
+        exerciseResults: [
+          for (var index = 0; index < widget.day.exercises.length; index++)
+            WorkoutExerciseResult(
+              id: widget.day.exercises[index].id,
+              name: widget.day.exercises[index].name,
+              activeSeconds: _exerciseDurations[index].inSeconds,
+            ),
+        ],
+        startedAt: _sessionStartedAt,
       );
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) {
+        setState(() {
+          _completedWorkout = workout;
+          _saving = false;
+          _stage = _WorkoutStage.cooldown;
+          _cooldownIndex = 0;
+          _movementRemainingSeconds = _cooldownMovement.durationSeconds;
+          _timerRunning = true;
+        });
+      }
     } catch (error) {
       if (!mounted) return;
-      setState(() => _saving = false);
+      setState(() {
+        _saving = false;
+        _timerRunning = wasRunning;
+        if (wasRunning) {
+          _stopwatch.start();
+        }
+      });
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('บันทึกการฝึกไม่สำเร็จ: $error')));
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final estimatedMinutes = (widget.day.exercises.length * 2.5).round();
-    final exerciseCount = widget.day.exercises.length;
-    return Scaffold(
-      appBar: AppBar(title: Text('วันที่ ${widget.day.dayNumber}')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: exerciseCount == 0
-                  ? const Center(child: Text('วันนี้ยังไม่มีท่าฝึก'))
-                  : ListView(
-                      key: const ValueKey('exercise-detail-list'),
-                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-                      children: [
-                        Text(
-                          widget.day.title,
-                          style: const TextStyle(
-                            color: _ink,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '${widget.difficulty.toUpperCase()}  ·  ประมาณ $estimatedMinutes นาที',
-                          style: const TextStyle(color: _muted),
-                        ),
-                        const SizedBox(height: 18),
-                        _ExerciseProgress(
-                          current: _exerciseIndex + 1,
-                          total: exerciseCount,
-                        ),
-                        const SizedBox(height: 16),
-                        if (!widget.day.isCompleted &&
-                            !widget.day.isRestDay) ...[
-                          _WorkoutTimer(
-                            elapsed: _elapsed,
-                            isRunning: _timerRunning,
-                            onToggle: _toggleTimer,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        if (_isTimedExercise &&
-                            !widget.day.isCompleted &&
-                            !widget.day.isRestDay)
-                          _ExerciseCountdown(
-                            remainingSeconds: _remainingSeconds,
-                          )
-                        else
-                          _ExerciseInstruction(
-                            exercise: _exercise,
-                            isCompleted: widget.day.isCompleted,
-                          ),
-                        const SizedBox(height: 12),
-                        _ExerciseCard(
-                          exercise: _exercise,
-                          number: _exerciseIndex + 1,
-                        ),
-                        if (widget.day.isRestDay)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4),
-                            child: Text(
-                              'วันนี้เป็นวันพักฟื้น ไม่ต้องบันทึกการฝึก',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Color(0xFF658344),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          )
-                        else if (widget.day.isCompleted)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4),
-                            child: Text(
-                              'วันนี้ฝึกสำเร็จแล้ว · โหมดดูท่าฝึก',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Color(0xFF658344),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+  Widget _buildMovementScreen({
+    required String section,
+    required GuidedMovement movement,
+    required int index,
+    required int total,
+  }) => ListView(
+    key: ValueKey('$section-stage'),
+    padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+    children: [
+      Text(
+        '$section · ${index + 1}/$total',
+        style: const TextStyle(color: _muted, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        movement.title,
+        style: const TextStyle(
+          color: _ink,
+          fontSize: 26,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 16),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: ColoredBox(
+          color: const Color(0xFFF4F2EA),
+          child: Image.asset(
+            movement.image,
+            package: 'home_workout_frontend',
+            height: 260,
+            fit: BoxFit.contain,
+          ),
+        ),
+      ),
+      const SizedBox(height: 14),
+      Text(movement.instruction, style: const TextStyle(color: _muted)),
+      const SizedBox(height: 18),
+      _RoutineTimer(
+        remainingSeconds: _movementRemainingSeconds,
+        isRunning: _timerRunning,
+        onToggle: _toggleTimer,
+      ),
+    ],
+  );
+
+  Widget _buildCountdownOnly() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          key: const ValueKey('workout-countdown'),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          child: Text(
+            '$_countdownRemaining',
+            style: const TextStyle(
+              color: _ink,
+              fontFeatures: [FontFeature.tabularFigures()],
+              fontSize: 88,
+              fontWeight: FontWeight.w800,
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  key: ValueKey(
-                    widget.day.isRestDay
-                        ? 'rest-day-return'
-                        : _isLastExercise
-                        ? 'finish-workout'
-                        : 'exercise-next',
-                  ),
-                  onPressed:
-                      _saving ||
-                          (!_isLastExercise &&
-                              !widget.day.isCompleted &&
-                              !widget.day.isRestDay &&
-                              _isTimedExercise &&
-                              _remainingSeconds > 0)
-                      ? null
-                      : _advanceExercise,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _ink,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                  icon: _saving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Icon(
-                          widget.day.isRestDay
-                              ? Icons.arrow_back
-                              : widget.day.isCompleted
-                              ? _isLastExercise
-                                    ? Icons.close
-                                    : Icons.arrow_forward
-                              : _isLastExercise
-                              ? Icons.check_circle_outline
-                              : Icons.arrow_forward,
-                        ),
-                  label: Text(
-                    widget.day.isCompleted
-                        ? _isLastExercise
-                              ? 'กลับหน้าหลัก'
-                              : 'ดูท่าถัดไป'
-                        : widget.day.isRestDay
-                        ? 'กลับปฏิทิน'
-                        : _saving
-                        ? 'กำลังบันทึก...'
-                        : _isLastExercise
-                        ? 'เสร็จสิ้นและบันทึก'
-                        : _isTimedExercise && _remainingSeconds > 0
-                        ? 'กำลังฝึก · $_remainingSeconds วินาที'
-                        : 'ท่านี้เสร็จแล้ว · ถัดไป',
-                  ),
-                ),
+          ),
+        ),
+        TextButton.icon(
+          key: const ValueKey('toggle-workout-timer'),
+          onPressed: _toggleTimer,
+          icon: Icon(_timerRunning ? Icons.pause : Icons.play_arrow),
+          label: Text(_timerRunning ? 'พักชั่วคราว' : 'เล่นต่อ'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildMainWorkoutScreen() {
+    final exerciseCount = widget.day.exercises.length;
+    if (exerciseCount == 0) {
+      return const Center(child: Text('วันนี้ยังไม่มีท่าฝึก'));
+    }
+    final estimate = _estimateWorkoutTime(widget.day.exercises);
+    return ListView(
+      key: const ValueKey('exercise-detail-list'),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      children: [
+        Text(
+          widget.day.title,
+          style: const TextStyle(
+            color: _ink,
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '${widget.difficulty.toUpperCase()} · ${estimate.summary}',
+          style: const TextStyle(color: _muted),
+        ),
+        const SizedBox(height: 18),
+        _ExerciseProgress(
+          current: _exerciseIndex + 1,
+          total: exerciseCount,
+          currentSet: _setIndex,
+          totalSets: _setCount,
+        ),
+        const SizedBox(height: 16),
+        if (!widget.day.isCompleted && !widget.day.isRestDay) ...[
+          _WorkoutTimer(
+            elapsed: _elapsed,
+            isRunning: _timerRunning,
+            onToggle: _toggleTimer,
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_isTimedExercise &&
+            !widget.day.isCompleted &&
+            !widget.day.isRestDay)
+          _ExerciseCountdown(remainingSeconds: _remainingSeconds)
+        else
+          _ExerciseInstruction(
+            exercise: _exercise,
+            isCompleted: widget.day.isCompleted,
+          ),
+        const SizedBox(height: 12),
+        _ExerciseCard(exercise: _exercise, number: _exerciseIndex + 1),
+        if (widget.day.isRestDay)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              'วันนี้เป็นวันพักฟื้น ไม่ต้องบันทึกการฝึก',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Color(0xFF658344),
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ],
+          )
+        else if (widget.day.isCompleted)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              'วันนี้ฝึกสำเร็จแล้ว · โหมดดูท่าฝึก',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Color(0xFF658344),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildActionButton() {
+    final Key key;
+    final VoidCallback? onPressed;
+    final IconData icon;
+    final String label;
+    if (_stage == _WorkoutStage.warmup) {
+      key = const ValueKey('skip-warmup');
+      onPressed = _skipWarmup;
+      icon = Icons.skip_next;
+      label = 'ข้ามวอร์มอัพ';
+    } else if (_stage == _WorkoutStage.cooldown) {
+      key = const ValueKey('skip-cooldown');
+      onPressed = _skipCooldown;
+      icon = Icons.skip_next;
+      label = 'ข้ามคูลดาวน์';
+    } else if (_countdownPhase != null) {
+      key = const ValueKey('skip-workout-countdown');
+      onPressed = _skipCountdown;
+      icon = Icons.skip_next;
+      label = 'ข้าม${_countdownPhase!.skipLabel}';
+    } else {
+      key = ValueKey(
+        widget.day.isRestDay
+            ? 'rest-day-return'
+            : _isLastExercise
+            ? 'finish-workout'
+            : 'exercise-next',
+      );
+      onPressed =
+          _saving ||
+              widget.day.exercises.isEmpty ||
+              (!widget.day.isCompleted &&
+                  !widget.day.isRestDay &&
+                  _isTimedExercise &&
+                  _remainingSeconds > 0)
+          ? null
+          : _advanceExercise;
+      icon = _saving
+          ? Icons.hourglass_top
+          : widget.day.isRestDay
+          ? Icons.arrow_back
+          : widget.day.isCompleted && _isLastExercise
+          ? Icons.close
+          : _isLastExercise
+          ? Icons.check_circle_outline
+          : Icons.arrow_forward;
+      label = widget.day.isCompleted
+          ? _isLastExercise
+                ? 'กลับหน้าหลัก'
+                : 'ดูท่าถัดไป'
+          : widget.day.isRestDay
+          ? 'กลับปฏิทิน'
+          : _saving
+          ? 'กำลังบันทึก...'
+          : _isTimedExercise && _remainingSeconds > 0
+          ? 'กำลังฝึก · $_remainingSeconds วินาที'
+          : _setIndex < _setCount
+          ? 'เสร็จสิ้นเซ็ต · พัก $_setRestSeconds วินาที'
+          : !_isLastExercise
+          ? 'เสร็จสิ้นท่านี้ · เปลี่ยนท่า'
+          : 'เสร็จสิ้นและบันทึก';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          key: key,
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: _ink,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+          icon: _saving && _stage == _WorkoutStage.main
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : Icon(icon),
+          label: Text(label),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final exerciseCount = widget.day.exercises.length;
+    final body = _countdownPhase != null
+        ? _buildCountdownOnly()
+        : switch (_stage) {
+            _WorkoutStage.warmup => _buildMovementScreen(
+              section: 'วอร์มอัพ',
+              movement: _warmupMovement,
+              index: _warmupIndex,
+              total: warmupMovements.length,
+            ),
+            _WorkoutStage.main => _buildMainWorkoutScreen(),
+            _WorkoutStage.cooldown => _buildMovementScreen(
+              section: 'ผ่อนคลายกล้ามเนื้อ',
+              movement: _cooldownMovement,
+              index: _cooldownIndex,
+              total: cooldownMovements.length,
+            ),
+          };
+    return PopScope(
+      canPop:
+          _allowPop ||
+          widget.day.isCompleted ||
+          widget.day.isRestDay ||
+          exerciseCount == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || _allowPop) return;
+        if (_stage == _WorkoutStage.cooldown) {
+          _finishCooldown();
+        } else if (!widget.day.isCompleted && !widget.day.isRestDay) {
+          unawaited(_confirmExit());
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text('วันที่ ${widget.day.dayNumber}')),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(child: body),
+              _buildActionButton(),
+            ],
+          ),
         ),
       ),
     );
@@ -1066,10 +2083,17 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
 }
 
 class _ExerciseProgress extends StatelessWidget {
-  const _ExerciseProgress({required this.current, required this.total});
+  const _ExerciseProgress({
+    required this.current,
+    required this.total,
+    required this.currentSet,
+    required this.totalSets,
+  });
 
   final int current;
   final int total;
+  final int currentSet;
+  final int totalSets;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -1079,12 +2103,12 @@ class _ExerciseProgress extends StatelessWidget {
         children: [
           const Expanded(
             child: Text(
-              'ท่าฝึก',
+              'ความคืบหน้าการฝึก',
               style: TextStyle(color: _ink, fontWeight: FontWeight.w700),
             ),
           ),
           Text(
-            '$current / $total',
+            'ท่า $current/$total · เซ็ต $currentSet/$totalSets',
             style: const TextStyle(color: _muted, fontWeight: FontWeight.w700),
           ),
         ],
@@ -1099,6 +2123,59 @@ class _ExerciseProgress extends StatelessWidget {
       ),
     ],
   );
+}
+
+class _RoutineTimer extends StatelessWidget {
+  const _RoutineTimer({
+    required this.remainingSeconds,
+    required this.isRunning,
+    required this.onToggle,
+  });
+
+  final int remainingSeconds;
+  final bool isRunning;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final minutes = (remainingSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (remainingSeconds % 60).toString().padLeft(2, '0');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE6E9D8),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.timer_outlined, color: _ink),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$minutes:$seconds',
+              style: const TextStyle(
+                color: _ink,
+                fontFeatures: [FontFeature.tabularFigures()],
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('toggle-routine-timer'),
+            tooltip: isRunning ? 'พักช่วงนี้' : 'เล่นต่อ',
+            onPressed: onToggle,
+            icon: Icon(
+              isRunning
+                  ? Icons.pause_circle_outline
+                  : Icons.play_circle_outline,
+              color: _ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ExerciseInstruction extends StatelessWidget {
@@ -1175,34 +2252,91 @@ class _ExerciseCountdown extends StatelessWidget {
 }
 
 class WorkoutHistoryScreen extends StatefulWidget {
-  const WorkoutHistoryScreen({super.key, required this.service});
+  const WorkoutHistoryScreen({
+    super.key,
+    required this.service,
+    this.initialFocus,
+    this.initialDifficulty,
+  });
 
   final WorkoutViewModel service;
+  final String? initialFocus;
+  final String? initialDifficulty;
 
   @override
   State<WorkoutHistoryScreen> createState() => _WorkoutHistoryScreenState();
 }
 
 class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
-  late Future<List<WorkoutRecord>> _historyTask;
+  String? _focus;
+  String? _difficulty;
+  DateTime _visibleMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  late Future<_WorkoutHistoryData> _historyTask;
   int _historyGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    _historyTask = widget.service.fetchWorkouts();
+    _focus = widget.initialFocus;
+    _difficulty = widget.initialDifficulty;
+    _historyTask = _loadHistory();
+  }
+
+  Future<_WorkoutHistoryData> _loadHistory() async {
+    final workouts = await widget.service.fetchWorkouts();
+    final focus = _focus ?? (workouts.isEmpty ? 'abs' : workouts.first.focus);
+    final difficulty =
+        _difficulty ??
+        (workouts.isEmpty ? 'beginner' : workouts.first.difficulty);
+    final plan = await widget.service.fetchPlan(
+      focus: focus,
+      difficulty: difficulty,
+    );
+    _focus = focus;
+    _difficulty = difficulty;
+    return _WorkoutHistoryData(
+      workouts: workouts,
+      plan: plan,
+      focus: focus,
+      difficulty: difficulty,
+    );
   }
 
   void _retry() => setState(() {
-    _historyTask = widget.service.fetchWorkouts();
+    _historyTask = _loadHistory();
     _historyGeneration++;
   });
 
+  Future<void> _openDay(_WorkoutHistoryData data, WorkoutPlanDay day) async {
+    if (day.isRestDay || (!day.isAvailable && !day.isCompleted)) return;
+    final completedWorkout = await Navigator.of(context).push<WorkoutRecord>(
+      MaterialPageRoute(
+        builder: (_) => ExerciseDetailScreen(
+          service: widget.service,
+          day: day,
+          focus: data.focus,
+          difficulty: data.difficulty,
+        ),
+      ),
+    );
+    if (completedWorkout != null && mounted) {
+      _retry();
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkoutSummaryScreen(
+            service: widget.service,
+            workout: completedWorkout,
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('ประวัติการฝึก')),
+    appBar: AppBar(title: const Text('การฝึกล่าสุดและปฏิทิน')),
     body: SafeArea(
-      child: FutureBuilder<List<WorkoutRecord>>(
+      child: FutureBuilder<_WorkoutHistoryData>(
         key: ValueKey(_historyGeneration),
         future: _historyTask,
         builder: (context, snapshot) {
@@ -1212,45 +2346,99 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
           if (snapshot.hasError) {
             return _ConnectionError(error: snapshot.error!, onRetry: _retry);
           }
-          final workouts = snapshot.data!;
-          if (workouts.isEmpty) {
-            return const Center(child: _EmptyHistory());
+          final data = snapshot.data!;
+          final groupedWorkouts = <DateTime, List<WorkoutRecord>>{};
+          for (final workout in data.workouts) {
+            final localDate = (workout.startedAt ?? workout.completedAt)
+                .toLocal();
+            final date = DateTime(
+              localDate.year,
+              localDate.month,
+              localDate.day,
+            );
+            groupedWorkouts.putIfAbsent(date, () => []).add(workout);
           }
-          return ListView.separated(
+          WorkoutPlanDay? nextWorkoutDay;
+          for (final day in data.plan.days) {
+            if (day.isAvailable && !day.isCompleted && !day.isRestDay) {
+              nextWorkoutDay = day;
+              break;
+            }
+          }
+          return ListView(
             padding: const EdgeInsets.all(20),
-            itemCount: workouts.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (_, index) {
-              final workout = workouts[index];
-              return _WorkoutRow(
-                workout,
-                onTap: () => _showDetails(workout),
-                onEdit: () => _edit(workout),
-                onDelete: () => _delete(workout),
-              );
-            },
+            children: [
+              const _SectionHeading(title: 'ปฏิทินการฝึก', trailing: ''),
+              const SizedBox(height: 12),
+              _WorkoutActivityCalendar(
+                workoutsByDate: groupedWorkouts,
+                visibleMonth: _visibleMonth,
+                onMonthChanged: (month) => setState(() {
+                  _visibleMonth = month;
+                }),
+                onTapDate: (date, workouts) async {
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => WorkoutDateSummaryScreen(
+                        date: date,
+                        workouts: workouts,
+                        onOpenWorkout: (workout) {
+                          Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => WorkoutSummaryScreen(
+                                service: widget.service,
+                                workout: workout,
+                              ),
+                            ),
+                          );
+                        },
+                        onEditWorkout: _edit,
+                        onDeleteWorkout: _delete,
+                      ),
+                    ),
+                  );
+                  if (mounted) _retry();
+                },
+              ),
+              const SizedBox(height: 26),
+              const _SectionHeading(
+                title: 'แผนฝึก 4 สัปดาห์',
+                trailing: '28 วัน',
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '${data.plan.focusLabel} · ${data.plan.difficultyLabel} · '
+                'วันที่ ${data.plan.currentDay} / 28',
+                style: const TextStyle(
+                  color: _muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _ChallengeCalendar(
+                plan: data.plan,
+                onTapDay: (day) => _openDay(data, day),
+              ),
+              const SizedBox(height: 12),
+              if (nextWorkoutDay case final availableDay?)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const ValueKey('continue-latest-workout'),
+                    onPressed: () => _openDay(data, availableDay),
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text('ฝึกต่อ · วันที่ ${availableDay.dayNumber}'),
+                  ),
+                )
+              else
+                const Text(
+                  'ยังไม่มีวันที่พร้อมฝึกในแผนนี้ ลองเลือกแผนอื่นหรือกลับมาใหม่วันถัดไป',
+                  style: TextStyle(color: _muted),
+                ),
+            ],
           );
         },
       ),
-    ),
-  );
-
-  Future<void> _showDetails(WorkoutRecord workout) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(workout.title),
-      content: Text(
-        'วันที่ฝึก: ${workout.completedAt.toLocal()}\n'
-        'จำนวนท่า: ${workout.exerciseCount}\n'
-        'เวลา: ${workout.durationMinutes} นาที\n'
-        'แคลอรีโดยประมาณ: ${workout.caloriesBurned == null ? 'ยังคำนวณไม่ได้ (กรอกน้ำหนักในโปรไฟล์)' : '${workout.caloriesBurned} kcal'}',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('ปิด'),
-        ),
-      ],
     ),
   );
 
@@ -1314,6 +2502,20 @@ class _WorkoutHistoryScreenState extends State<WorkoutHistoryScreen> {
       }
     }
   }
+}
+
+class _WorkoutHistoryData {
+  const _WorkoutHistoryData({
+    required this.workouts,
+    required this.plan,
+    required this.focus,
+    required this.difficulty,
+  });
+
+  final List<WorkoutRecord> workouts;
+  final WorkoutPlan plan;
+  final String focus;
+  final String difficulty;
 }
 
 class _EditWorkoutDurationDialog extends StatefulWidget {
@@ -1746,9 +2948,10 @@ class _ExerciseCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        ExerciseIllustration(
+        ExerciseMedia(
+          exerciseId: exercise.id,
           motion: guide.motion,
-          label: 'ภาพเคลื่อนไหวสาธิต ${exercise.name}',
+          label: 'ภาพสาธิต ${exercise.name}',
         ),
         const SizedBox(height: 14),
         const Text(
@@ -1847,59 +3050,6 @@ class _WorkoutTimer extends StatelessWidget {
       ),
     );
   }
-}
-
-class _WorkoutRow extends StatelessWidget {
-  const _WorkoutRow(
-    this.workout, {
-    required this.onTap,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  final WorkoutRecord workout;
-  final VoidCallback onTap;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-    onTap: onTap,
-    contentPadding: const EdgeInsets.symmetric(vertical: 4),
-    leading: const Icon(Icons.check_circle, color: Color(0xFF658344), size: 20),
-    title: Text(
-      workout.title,
-      style: const TextStyle(fontWeight: FontWeight.w700),
-    ),
-    subtitle: Text(
-      '${workout.durationMinutes} นาที · ${workout.caloriesBurned == null ? 'กรอกน้ำหนักเพื่อคำนวณแคลอรี' : '${workout.caloriesBurned} kcal'}',
-      style: const TextStyle(color: _muted, fontSize: 12),
-    ),
-    trailing: PopupMenuButton<String>(
-      tooltip: 'จัดการรายการ',
-      onSelected: (action) {
-        if (action == 'edit') onEdit();
-        if (action == 'delete') onDelete();
-      },
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'edit', child: Text('แก้ไข')),
-        PopupMenuItem(value: 'delete', child: Text('ลบ')),
-      ],
-    ),
-  );
-}
-
-class _EmptyHistory extends StatelessWidget {
-  const _EmptyHistory();
-
-  @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.symmetric(vertical: 10),
-    child: Text(
-      'ยังไม่มีประวัติการฝึก เริ่มวันแรกได้เลย',
-      style: TextStyle(color: _muted),
-    ),
-  );
 }
 
 class _ConnectionError extends StatelessWidget {

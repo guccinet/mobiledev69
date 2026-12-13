@@ -121,36 +121,77 @@ class WorkoutStats {
   );
 }
 
+class WorkoutExerciseResult {
+  const WorkoutExerciseResult({
+    required this.id,
+    required this.name,
+    required this.activeSeconds,
+  });
+
+  final String id;
+  final String name;
+  final int activeSeconds;
+
+  factory WorkoutExerciseResult.fromJson(Map<String, dynamic> json) =>
+      WorkoutExerciseResult(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        activeSeconds: json['activeSeconds'] as int,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'activeSeconds': activeSeconds,
+  };
+}
+
 class WorkoutRecord {
   const WorkoutRecord({
     required this.id,
     required this.title,
     required this.focus,
+    this.difficulty = 'beginner',
     required this.dayNumber,
     required this.exerciseCount,
     required this.caloriesBurned,
     required this.durationMinutes,
     required this.completedAt,
+    this.exerciseResults = const [],
+    this.startedAt,
   });
 
   final String id;
   final String title;
   final String focus;
+  final String difficulty;
   final int dayNumber;
   final int exerciseCount;
   final int? caloriesBurned;
   final int durationMinutes;
   final DateTime completedAt;
+  final List<WorkoutExerciseResult> exerciseResults;
+  final DateTime? startedAt;
 
   factory WorkoutRecord.fromJson(Map<String, dynamic> json) => WorkoutRecord(
     id: json['id'].toString(),
     title: json['title'] as String,
     focus: json['focus'] as String,
+    difficulty: json['difficulty'] as String? ?? 'beginner',
     dayNumber: json['dayNumber'] as int,
     exerciseCount: json['exerciseCount'] as int,
     caloriesBurned: json['caloriesBurned'] as int?,
     durationMinutes: json['durationMinutes'] as int,
     completedAt: DateTime.parse(json['completedAt'] as String),
+    exerciseResults: (json['exerciseResults'] as List<dynamic>? ?? const [])
+        .map(
+          (item) =>
+              WorkoutExerciseResult.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(),
+    startedAt: json['startedAt'] == null
+        ? null
+        : DateTime.parse(json['startedAt'] as String),
   );
 }
 
@@ -182,7 +223,11 @@ class UserProfile {
 }
 
 class WeightEntry {
-  const WeightEntry({required this.id, required this.weightKg, required this.recordedAt});
+  const WeightEntry({
+    required this.id,
+    required this.weightKg,
+    required this.recordedAt,
+  });
 
   final int id;
   final double weightKg;
@@ -216,6 +261,8 @@ abstract interface class WorkoutService {
     required String difficulty,
     required int dayNumber,
     required int durationMinutes,
+    required List<WorkoutExerciseResult> exerciseResults,
+    required DateTime startedAt,
   });
   Future<WorkoutRecord> updateWorkout({
     required String id,
@@ -360,6 +407,8 @@ class WorkoutApi implements WorkoutService {
     required String difficulty,
     required int dayNumber,
     required int durationMinutes,
+    required List<WorkoutExerciseResult> exerciseResults,
+    required DateTime startedAt,
   }) async {
     final response = await _client.post(
       _endpoint('workouts'),
@@ -369,6 +418,10 @@ class WorkoutApi implements WorkoutService {
         'difficulty': difficulty,
         'dayNumber': dayNumber,
         'durationMinutes': durationMinutes,
+        'exerciseResults': exerciseResults
+            .map((result) => result.toJson())
+            .toList(),
+        'startedAt': startedAt.toUtc().toIso8601String(),
       }),
     );
     _ensureSuccess(response);

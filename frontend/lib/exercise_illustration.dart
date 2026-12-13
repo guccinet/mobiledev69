@@ -2,7 +2,82 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'exercise_assets.dart';
 import 'exercise_guide.dart';
+
+class ExerciseMedia extends StatelessWidget {
+  const ExerciseMedia({
+    super.key,
+    required this.exerciseId,
+    required this.motion,
+    required this.label,
+  });
+
+  final String exerciseId;
+  final ExerciseMotion motion;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final assetPath = exerciseImageAssets[exerciseId];
+    if (assetPath == null) {
+      return ExerciseIllustration(motion: motion, label: label);
+    }
+
+    return Semantics(
+      container: true,
+      image: true,
+      label: label,
+      child: Container(
+        height: 190,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF4F2EA),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              assetPath,
+              package: 'home_workout_frontend',
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const Center(
+                child: Text(
+                  'ไม่สามารถโหลดภาพท่านี้ได้',
+                  style: TextStyle(color: _exerciseMediaInk),
+                ),
+              ),
+            ),
+            const Positioned(
+              left: 10,
+              top: 10,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color(0xCC192A23),
+                  borderRadius: BorderRadius.all(Radius.circular(20)),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Text(
+                    'ภาพสาธิตท่าฝึก',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const _exerciseMediaInk = Color(0xFF192A23);
 
 class ExerciseIllustration extends StatefulWidget {
   const ExerciseIllustration({

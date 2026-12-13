@@ -19,6 +19,8 @@ services:
           property: connectionString
       - key: OIDC_FLUTTER_CLIENT_ID
         value: movedaily-flutter
+      - key: OIDC_NATIVE_REDIRECT_URI
+        value: com.movedaily.homeworkout:/oauth2redirect
 databases:
   - name: move-daily-db
     databaseName: move_daily

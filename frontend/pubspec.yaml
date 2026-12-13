@@ -14,3 +14,19 @@ dependencies:
   oidc: ^4.0.0
   oidc_default_store: ^1.1.2
   provider: ^6.1.5+1
+
+flutter:
+  assets:
+    - assets/exercises/menu-abs.jpg
+    - assets/exercises/menu-arm-chest.jpg
+    - assets/exercises/menu-back.jpg
+    - assets/exercises/menu-fullbody.jpg
+    - assets/exercises/menu-leg.jpg
+    - assets/exercises/abs/
+    - assets/exercises/arm/
+    - assets/exercises/back/
+    - assets/exercises/chest/
+    - assets/exercises/leg/
+    - assets/exercises/recovery/
+    - assets/exercises/warmup/
+    - assets/exercises/cooldown/

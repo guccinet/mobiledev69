@@ -44,6 +44,10 @@ venv/
 
 # Local Android SDK configuration and Gradle caches
 /android/local.properties
+/android/key.properties
+/android/*.jks
+/android/*.keystore
+/android/.kotlin/
 **/.gradle/
 
 # Generated Flutter iOS configuration

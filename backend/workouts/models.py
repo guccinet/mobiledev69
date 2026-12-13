@@ -51,10 +51,13 @@ class WeightEntry(models.Model):
 
 class Challenge(models.Model):
     FOCUS_CHOICES = [
+        ("upper_body", "ส่วนบน"),
         ("abs", "Abs"),
         ("chest", "Chest"),
         ("arms", "Arms"),
         ("legs", "Legs"),
+        ("back", "หลัง"),
+        ("full_body", "Full Body"),
         ("shoulder_back", "Shoulder & Back"),
     ]
     DIFFICULTY_CHOICES = [
@@ -91,7 +94,9 @@ class Workout(models.Model):
     title = models.CharField(max_length=100)
     duration_minutes = models.PositiveSmallIntegerField()
     exercise_count = models.PositiveSmallIntegerField()
+    exercise_results = models.JSONField(default=list)
     calories_burned = models.PositiveSmallIntegerField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

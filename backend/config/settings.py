@@ -90,6 +90,22 @@ OIDC_REDIRECT_URI = os.environ.get(
         else "http://localhost:50000/redirect.html"
     ),
 )
+OIDC_NATIVE_REDIRECT_URI = os.environ.get(
+    "OIDC_NATIVE_REDIRECT_URI",
+    "com.movedaily.homeworkout:/oauth2redirect",
+)
+_configured_redirect_uris = os.environ.get("OIDC_REDIRECT_URIS")
+OIDC_REDIRECT_URIS = list(
+    dict.fromkeys(
+        uri.strip()
+        for uri in (
+            _configured_redirect_uris.split(",")
+            if _configured_redirect_uris is not None
+            else [OIDC_REDIRECT_URI, OIDC_NATIVE_REDIRECT_URI]
+        )
+        if uri.strip()
+    )
+)
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 DATABASES = (

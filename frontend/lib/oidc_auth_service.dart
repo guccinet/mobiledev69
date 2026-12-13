@@ -42,7 +42,9 @@ class OidcAuthService {
            redirectUri ??
            _configuredUri(
              configuredValue: const String.fromEnvironment('OIDC_REDIRECT_URI'),
-             localValue: 'http://localhost:50000/redirect.html',
+             localValue: defaultTargetPlatform == TargetPlatform.android
+                 ? 'com.movedaily.homeworkout:/oauth2redirect'
+                 : 'http://localhost:50000/redirect.html',
              sameOriginPath: '/static/app/redirect.html',
            ),
        _clientId =
